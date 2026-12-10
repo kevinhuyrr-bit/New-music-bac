@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ne">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nepali Hook Party Player</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: #0d0d12;
+      color: #f9fafb;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 460px;
+      background: #171722;
+      border: 1px solid #2a2a3d;
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+    h2 { margin: 0 0 6px; font-size: 1.25rem; }
+    .sub { margin: 0 0 14px; color: #9ca3af; font-size: 0.85rem; }
+    .input-row { display: flex; gap: 8px; margin-bottom: 14px; }
+    input {
+      flex: 1;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #32324a;
+      background: #0f0f17;
+      color: #fff;
+      font-size: 0.88rem;
+    }
+    button {
+      padding: 10px 14px;
+      border: none;
+      border-radius: 10px;
+      background: #6366f1;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary { background: #262638; }
+    .player-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #000;
+      margin-bottom: 14px;
+    }
+    #player { width: 100%; height: 100%; }
+    .now-playing {
+      background: #101018;
+      border: 1px solid #242436;
+      padding: 12px;
+      border-radius: 12px;
+      margin-bottom: 12px;
+    }
+    .song-title { font-weight: 600; font-size: 0.95rem; margin-bottom: 4px; word-break: break-word; }
+    .hook-info { font-size: 0.82rem; color: #a5b4fc; }
+    .controls { display: flex; gap: 8px; }
+    .controls button { flex: 1; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>🎧 Hook Party Mix</h2>
+    <p class="sub">YouTube Playlist बाट JSON अनुसार सिधै hook बजाउने player</p>
+
+    <div class="input-row">
+      <input
+        id="playlistInput"
+        type="text"
+        value="https://youtube.com/playlist?list=PLf0CDUpUb8DE&si=7pGuWrZHZ80uV13E"
+        placeholder="YouTube Playlist URL वा ID हाल्नुहोस्"
+      />
+      <button onclick="loadPlaylistFromInput()">Load</button>
+    </div>
+
+    <div class="player-wrap">
+      <div id="player"></div>
+    </div>
+
+    <div class="now-playing">
+      <div class="song-title" id="songTitle">Playlist लोड हुँदैछ...</div>
+      <div class="hook-info" id="hookInfo">Hook timing: --</div>
+    </div>
+
+    <div class="controls">
+      <button class="secondary" onclick="prevSong()">⏮ Prev</button>
+      <button onclick="togglePlay()">⏯ Play / Pause</button>
+      <button class="secondary" onclick="nextSong()">Next ⏭</button>
+    </div>
+  </div>
+
+  <script>
+    const FALLBACK_HOOKS = [
+      { match: "ma mare pani", start: 203, end: 263 },
+      { match: "sajilai birsideu", start: 136, end: 210 }
+    ];
+
+    let hooksData = [...FALLBACK_HOOKS];
+    let currentPlaylistId = "PLf0CDUpUb8DE";
+    let player;
+    let currentHook = null;
+    let jumpedForIndex = -1;
+    let checkTimer = null;
+
+    function formatTime(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const mins = Math.floor(s / 60);
+      const rem = s % 60;
+      return `${mins}:${String(rem).padStart(2, "0")}`;
+    }
+
+    async function loadHooksJson() {
+      try {
+        const res = await fetch("./hooks.json", { cache: "no-store" });
+        if (!res.ok) throw new Error("hooks.json not found");
+        const parsed = await res.json();
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          hooksData = parsed;
+        }
+      } catch (_) {
+        hooksData = [...FALLBACK_HOOKS];
+      }
+    }
+
+    function normalizeText(str) {
+      return (str || "")
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function findHookByTitle(videoTitle) {
+      const cleanTitle = normalizeText(videoTitle);
+      return hooksData.find(item => {
+        const key = normalizeText(item.match);
+        return key && cleanTitle.includes(key);
+      }) || null;
+    }
+
+    const ytTag = document.createElement("script");
+    ytTag.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(ytTag);
+
+    async function onYouTubeIframeAPIReady() {
+      await loadHooksJson();
+      player = new YT.Player("player", {
+        playerVars: {
+          listType: "playlist",
+          list: currentPlaylistId,
+          autoplay: 1,
+          rel: 0
+        },
+        events: {
+          onReady: () => startWatcher(),
+          onStateChange: onPlayerStateChange
+        }
+      });
+    }
+
+    function onPlayerStateChange(event) {
+      if (event.data === YT.PlayerState.PLAYING) {
+        const index = player.getPlaylistIndex();
+        const data = player.getVideoData();
+        const title = data?.title || "Unknown Song";
+
+        document.getElementById("songTitle").textContent = title;
+
+        if (jumpedForIndex !== index && title !== "Unknown Song") {
+          jumpedForIndex = index;
+          currentHook = findHookByTitle(title);
+
+          if (currentHook) {
+            document.getElementById("hookInfo").textContent =
+              `Matched "${currentHook.match}" → ${formatTime(currentHook.start)} देखि ${formatTime(currentHook.end)} सम्म`;
+            player.seekTo(currentHook.start, true);
+          } else {
+            currentHook = { start: 30, end: 75 };
+            document.getElementById("hookInfo").textContent =
+              `JSON मा भेटिएन — Default ${formatTime(30)} देखि ${formatTime(75)} सम्म`;
+            player.seekTo(30, true);
+          }
+        }
+      }
+    }
+
+    function startWatcher() {
+      if (checkTimer) clearInterval(checkTimer);
+      checkTimer = setInterval(() => {
+        if (!player || typeof player.getPlayerState !== "function") return;
+        if (player.getPlayerState() === YT.PlayerState.PLAYING && currentHook) {
+          if (player.getCurrentTime() >= currentHook.end) {
+            currentHook = null;
+            player.nextVideo();
+          }
+        }
+      }, 400);
+    }
+
+    function loadPlaylistFromInput() {
+      const raw = document.getElementById("playlistInput").value.trim();
+      if (!raw) return;
+      const match = raw.match(/[?&]list=([^&]+)/);
+      currentPlaylistId = match ? match[1] : raw;
+      jumpedForIndex = -1;
+      currentHook = null;
+      player.loadPlaylist({ list: currentPlaylistId, listType: "playlist" });
+    }
+
+    function prevSong() {
+      jumpedForIndex = -1;
+      player.previousVideo();
+    }
+
+    function nextSong() {
+      jumpedForIndex = -1;
+      player.nextVideo();
+    }
+
+    function togglePlay() {
+      if (!player || typeof player.getPlayerState !== "function") return;
+      if (player.getPlayerState() === YT.PlayerState.PLAYING) {
+        player.pauseVideo();
+      } else {
+        player.playVideo();
+      }
+    }
+  </script>
+</body>
+</html>
