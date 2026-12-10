@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DJ Hook Player (Fixed)</title>
+  <title>Pro DJ Crossfade Player</title>
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body {
       margin: 0;
-      background: #0b0b10;
+      background: #09090e;
       color: #f9fafb;
       display: flex;
       justify-content: center;
@@ -18,22 +18,22 @@
     }
     .card {
       width: 100%;
-      max-width: 460px;
-      background: #161622;
-      border: 1px solid #2b2b3f;
+      max-width: 480px;
+      background: #141420;
+      border: 1px solid #29293d;
       border-radius: 18px;
       padding: 20px;
-      box-shadow: 0 14px 36px rgba(0,0,0,0.6);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
     }
-    h2 { margin: 0 0 6px; font-size: 1.25rem; }
-    .sub { margin: 0 0 14px; color: #9ca3af; font-size: 0.85rem; }
+    h2 { margin: 0 0 4px; font-size: 1.25rem; }
+    .sub { margin: 0 0 14px; color: #9ca3af; font-size: 0.84rem; }
     .input-row { display: flex; gap: 8px; margin-bottom: 12px; }
     input {
       flex: 1;
       padding: 10px 12px;
       border-radius: 10px;
-      border: 1px solid #33334c;
-      background: #0e0e16;
+      border: 1px solid #32324b;
+      background: #0d0d15;
       color: #fff;
       font-size: 0.88rem;
     }
@@ -46,8 +46,8 @@
       font-weight: 600;
       cursor: pointer;
     }
-    button.secondary { background: #262638; }
-    .player-box {
+    button.secondary { background: #242436; }
+    .decks-wrap {
       position: relative;
       width: 100%;
       aspect-ratio: 16 / 9;
@@ -56,57 +56,61 @@
       background: #000;
       margin-bottom: 12px;
     }
-    #player { width: 100%; height: 100%; }
-    .status-box {
-      background: #101019;
-      border: 1px solid #252538;
+    .deck-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      transition: opacity 0.6s ease;
+    }
+    .deck-layer.inactive {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .panel {
+      background: #0f0f18;
+      border: 1px solid #232336;
       border-radius: 12px;
       padding: 12px;
       margin-bottom: 12px;
     }
     .title { font-weight: 600; font-size: 0.95rem; margin-bottom: 4px; word-break: break-word; }
     .meta { font-size: 0.82rem; color: #c4b5fd; margin-bottom: 4px; }
-    .log { font-size: 0.76rem; color: #9ca3af; }
-    .controls { display: flex; gap: 8px; margin-bottom: 10px; }
+    .state { font-size: 0.78rem; color: #9ca3af; }
+    .controls { display: flex; gap: 8px; }
     .controls button { flex: 1; }
-    .extra-row { display: flex; gap: 8px; }
-    .extra-row button { flex: 1; font-size: 0.82rem; padding: 8px 10px; }
   </style>
 </head>
 <body>
   <div class="card">
-    <h2>🎛️ Hook DJ Player</h2>
-    <p class="sub">JSON timing अनुसार hook jump र smooth non-stop transition</p>
+    <h2>🎛️ Dual-Deck DJ Mix</h2>
+    <p class="sub">अर्को गीत vol 0 मा तयार पारेर सँगसँगै fade-in / fade-out mix</p>
 
     <div class="input-row">
       <input
         id="playlistInput"
         type="text"
         value="https://youtube.com/playlist?list=PLf0CDUpUb8DE&si=7pGuWrZHZ80uV13E"
-        placeholder="Playlist URL वा ID"
+        placeholder="YouTube Playlist URL वा ID"
       />
-      <button onclick="loadPlaylist()">Load</button>
+      <button onclick="loadNewPlaylist()">Load</button>
     </div>
 
-    <div class="player-box">
-      <div id="player"></div>
+    <div class="decks-wrap">
+      <div id="deckA" class="deck-layer"></div>
+      <div id="deckB" class="deck-layer inactive"></div>
     </div>
 
-    <div class="status-box">
-      <div class="title" id="songTitle">Player तयार हुँदैछ...</div>
-      <div class="meta" id="hookMeta">Timing: --</div>
-      <div class="log" id="debugLog">Status: Waiting for YouTube API</div>
+    <div class="panel">
+      <div class="title" id="nowTitle">Playlist लोड हुँदैछ...</div>
+      <div class="meta" id="nowTiming">Hook: --</div>
+      <div class="state" id="djState">Engine: Initializing</div>
     </div>
 
     <div class="controls">
-      <button class="secondary" onclick="prevTrack()">⏮ Prev</button>
+      <button class="secondary" onclick="prevSong()">⏮ Prev</button>
       <button onclick="togglePlay()">⏯ Play / Pause</button>
-      <button class="secondary" onclick="nextTrack()">Next ⏭</button>
-    </div>
-
-    <div class="extra-row">
-      <button class="secondary" onclick="jumpToHookNow()">⚡ Jump Hook</button>
-      <button class="secondary" onclick="fadeOutAndNext()">🎚️ Fade & Next</button>
+      <button class="secondary" onclick="startCrossfade()">🎚️ Mix Now</button>
     </div>
   </div>
 
@@ -116,17 +120,23 @@
       { match: "sajilai birsideu", start: 136, end: 210 }
     ];
 
+    const FADE_DURATION_MS = 4000; // ४ सेकेन्ड smooth crossfade
+    const CUE_LEAD_SEC = 7;      // सकिनुभन्दा ७ सेकेन्ड अघि अर्को deck तयार पार्ने
+
     let hooks = [...FALLBACK_HOOKS];
     let playlistId = "PLf0CDUpUb8DE";
-    let player = null;
-    let isReady = false;
-    let activeHook = null;
-    let handledVideoKey = "";
-    let watcherTimer = null;
-    let isFading = false;
+    let playlistIds = [];
+    let currentIndex = 0;
 
-    function setLog(msg) {
-      document.getElementById("debugLog").textContent = "Status: " + msg;
+    let players = [null, null]; // 0 = Deck A, 1 = Deck B
+    let ready = [false, false];
+    let activeDeck = 0;
+    let standbyCuedFor = null;
+    let isMixing = false;
+    let monitorTimer = null;
+
+    function setStateText(text) {
+      document.getElementById("djState").textContent = "Engine: " + text;
     }
 
     function fmt(sec) {
@@ -142,185 +152,293 @@
         .trim();
     }
 
+    function findHook(title) {
+      const clean = norm(title);
+      const found = hooks.find(h => {
+        const key = norm(h.match);
+        return key && clean.includes(key);
+      });
+      return found
+        ? { ...found, matched: true }
+        : { match: title, start: 30, end: 75, matched: false };
+    }
+
+    function extractPlaylistId(val) {
+      const m = (val || "").trim().match(/[?&]list=([^&]+)/);
+      return m ? m[1] : (val || "").trim();
+    }
+
     async function loadHooks() {
       try {
         const res = await fetch("./hooks.json", { cache: "no-store" });
         if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data) && data.length) {
-            hooks = data;
-          }
+          const json = await res.json();
+          if (Array.isArray(json) && json.length) hooks = json;
         }
       } catch (_) {
         hooks = [...FALLBACK_HOOKS];
       }
     }
 
-    function findHook(title) {
-      const clean = norm(title);
-      const match = hooks.find(h => {
-        const k = norm(h.match);
-        return k && clean.includes(k);
-      });
-      return match
-        ? { ...match, matched: true }
-        : { match: title, start: 30, end: 75, matched: false };
+    // Playlist का video IDs तान्ने (CORS ले रोकेमा iframe playlist fallback चल्छ)
+    async function resolvePlaylistIds(listId) {
+      try {
+        const res = await fetch(`https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`);
+        const html = await res.text();
+        const ids = [...new Set([...html.matchAll(/"videoId":"([a-zA-Z0-9_-]{11})"/g)].map(m => m[1]))];
+        return ids;
+      } catch (_) {
+        return [];
+      }
     }
 
-    function extractListId(input) {
-      const m = (input || "").trim().match(/[?&]list=([^&]+)/);
-      return m ? m[1] : (input || "").trim();
-    }
-
-    // YouTube IFrame API load
-    const tag = document.createElement("script");
-    tag.src = "https://www.youtube.com/iframe_api";
-    document.head.appendChild(tag);
+    const ytTag = document.createElement("script");
+    ytTag.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(ytTag);
 
     window.onYouTubeIframeAPIReady = async function () {
       await loadHooks();
-      setLog("YouTube API loaded, creating player...");
-      player = new YT.Player("player", {
+      playlistIds = await resolvePlaylistIds(playlistId);
+
+      players[0] = new YT.Player("deckA", {
         height: "100%",
         width: "100%",
-        playerVars: {
-          listType: "playlist",
-          list: playlistId,
-          autoplay: 1,
-          playsinline: 1,
-          rel: 0
-        },
+        playerVars: { autoplay: 1, playsinline: 1, rel: 0 },
         events: {
           onReady: () => {
-            isReady = true;
-            setLog("Player ready");
-            startWatcher();
+            ready[0] = true;
+            if (ready[1]) bootMix();
           },
-          onStateChange: onStateChange,
-          onError: (e) => {
-            setLog("YouTube Error code: " + e.data + " (Playlist private/restricted हुन सक्छ)");
-          }
+          onStateChange: (e) => onDeckState(0, e)
+        }
+      });
+
+      players[1] = new YT.Player("deckB", {
+        height: "100%",
+        width: "100%",
+        playerVars: { autoplay: 0, playsinline: 1, rel: 0 },
+        events: {
+          onReady: () => {
+            ready[1] = true;
+            if (ready[0]) bootMix();
+          },
+          onStateChange: (e) => onDeckState(1, e)
         }
       });
     };
 
-    function onStateChange(e) {
-      if (!isReady || !player) return;
+    function syncVisualDecks() {
+      const a = document.getElementById("deckA");
+      const b = document.getElementById("deckB");
+      if (activeDeck === 0) {
+        a.classList.remove("inactive");
+        b.classList.add("inactive");
+      } else {
+        b.classList.remove("inactive");
+        a.classList.add("inactive");
+      }
+    }
 
+    function bootMix() {
+      setStateText("Both decks ready");
+      playTrackOnDeck(activeDeck, 0, true);
+      startMonitor();
+    }
+
+    function playTrackOnDeck(deckIdx, index, jumpHookImmediately = true) {
+      const p = players[deckIdx];
+      if (!p || !ready[deckIdx]) return;
+
+      currentIndex = index;
+      standbyCuedFor = null;
+      isMixing = false;
+      syncVisualDecks();
+
+      p._hookApplied = false;
+      try {
+        p.unMute();
+        p.setVolume(100);
+      } catch (_) {}
+
+      if (playlistIds.length > 0) {
+        const vid = playlistIds[currentIndex % playlistIds.length];
+        const guessedHook = hooks[currentIndex % hooks.length];
+        const startSec = jumpHookImmediately && guessedHook ? guessedHook.start : 0;
+        p.loadVideoById({ videoId: vid, startSeconds: startSec });
+      } else {
+        p.loadPlaylist({ list: playlistId, listType: "playlist", index: currentIndex });
+      }
+    }
+
+    function onDeckState(deckIdx, e) {
+      if (deckIdx !== activeDeck || isMixing) return;
       if (e.data === YT.PlayerState.PLAYING) {
-        isFading = false;
-        try { player.setVolume(100); } catch (_) {}
+        const p = players[deckIdx];
+        const data = p.getVideoData() || {};
+        const title = data.title || "Loading...";
+        document.getElementById("nowTitle").textContent = title;
 
-        const info = player.getVideoData() || {};
-        const title = info.title || "Loading title...";
-        const vid = info.video_id || "";
-        const idx = typeof player.getPlaylistIndex === "function" ? player.getPlaylistIndex() : 0;
-        const key = `${idx}_${vid}_${title}`;
-
-        document.getElementById("songTitle").textContent = title;
-
-        if (title !== "Loading title..." && key !== handledVideoKey) {
-          handledVideoKey = key;
-          activeHook = findHook(title);
-          document.getElementById("hookMeta").textContent =
-            `${activeHook.matched ? "JSON Matched" : "Default"}: ${fmt(activeHook.start)} → ${fmt(activeHook.end)}`;
-
-          setLog(`Jumping to hook ${fmt(activeHook.start)}`);
-          player.seekTo(activeHook.start, true);
+        if (title !== "Loading..." && !p._hookApplied) {
+          const hook = findHook(title);
+          p._hook = hook;
+          p._hookApplied = true;
+          if (Math.abs(p.getCurrentTime() - hook.start) > 2) {
+            p.seekTo(hook.start, true);
+          }
         }
       }
     }
 
-    function startWatcher() {
-      if (watcherTimer) clearInterval(watcherTimer);
-      watcherTimer = setInterval(() => {
-        if (!isReady || !player || isFading) return;
-        if (typeof player.getPlayerState !== "function") return;
-        if (player.getPlayerState() !== YT.PlayerState.PLAYING) return;
-        if (!activeHook) return;
-
-        const now = player.getCurrentTime();
-        const rem = activeHook.end - now;
-
-        document.getElementById("hookMeta").textContent =
-          `${activeHook.matched ? "JSON" : "Default"}: ${fmt(now)} / ${fmt(activeHook.end)}`;
-
-        // सकिनुभन्दा 3.5 सेकेन्ड अघि volume fade out गरेर अर्को गीतमा जाने
-        if (rem <= 3.5 && rem > 0) {
-          fadeOutAndNext();
-        } else if (now >= activeHook.end) {
-          nextTrack();
-        }
-      }, 300);
+    function getNextIndex() {
+      if (playlistIds.length > 0) return (currentIndex + 1) % playlistIds.length;
+      return currentIndex + 1;
     }
 
-    function fadeOutAndNext() {
-      if (!isReady || !player || isFading) return;
-      isFading = true;
-      setLog("Fading out & switching to next song...");
+    // अर्को deck मा अर्को गीत लोड गरेर volume 0 मा तयार राख्ने
+    function cueStandbyDeck() {
+      if (playlistIds.length === 0) return;
+      const standbyIdx = activeDeck === 0 ? 1 : 0;
+      const nextIdx = getNextIndex();
+      if (standbyCuedFor === nextIdx) return;
 
-      let vol = 100;
-      const stepTime = 150;
-      const fadeTimer = setInterval(() => {
-        vol -= 15;
+      standbyCuedFor = nextIdx;
+      const standbyPlayer = players[standbyIdx];
+      const nextVid = playlistIds[nextIdx];
+
+      // Title थाहा पाउन र preload गर्न छोटो समय mute/vol 0 मा cue गर्ने
+      try {
+        standbyPlayer.mute();
+        standbyPlayer.setVolume(0);
+      } catch (_) {}
+
+      standbyPlayer.loadVideoById({ videoId: nextVid, startSeconds: 0 });
+      setStateText(`Pre-cuing next track (#${nextIdx + 1}) at vol 0`);
+
+      setTimeout(() => {
         try {
-          if (typeof player.setVolume === "function") {
-            player.setVolume(Math.max(0, vol));
-          }
+          const title = standbyPlayer.getVideoData()?.title || "";
+          const hook = findHook(title);
+          standbyPlayer._hook = hook;
+          standbyPlayer.seekTo(hook.start, true);
+          standbyPlayer.playVideo();
+          setTimeout(() => {
+            try { standbyPlayer.pauseVideo(); } catch (_) {}
+          }, 800);
+        } catch (_) {}
+      }, 900);
+    }
+
+    // एकैसाथ Deck A volume घटाउने र Deck B volume बढाउने
+    function startCrossfade() {
+      if (isMixing) return;
+      const currPlayer = players[activeDeck];
+      const standbyIdx = activeDeck === 0 ? 1 : 0;
+      const nextPlayer = players[standbyIdx];
+      if (!currPlayer || !nextPlayer || !ready[standbyIdx]) return;
+
+      isMixing = true;
+      const nextIdx = getNextIndex();
+
+      if (playlistIds.length > 0) {
+        const nextVid = playlistIds[nextIdx];
+        const targetStart = nextPlayer._hook ? nextPlayer._hook.start : 0;
+        nextPlayer.loadVideoById({ videoId: nextVid, startSeconds: targetStart });
+      } else {
+        nextPlayer.loadPlaylist({ list: playlistId, listType: "playlist", index: nextIdx });
+      }
+
+      try {
+        nextPlayer.unMute();
+        nextPlayer.setVolume(0);
+      } catch (_) {}
+      nextPlayer.playVideo();
+
+      setStateText("Mixing: outgoing fading down, incoming fading up...");
+
+      const steps = 25;
+      const intervalMs = Math.floor(FADE_DURATION_MS / steps);
+      let step = 0;
+
+      const fadeTimer = setInterval(() => {
+        step++;
+        const t = Math.min(1, step / steps);
+        // Smooth curve (ease-in-out)
+        const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+        try {
+          currPlayer.setVolume(Math.round((1 - eased) * 100));
+          nextPlayer.setVolume(Math.round(eased * 100));
         } catch (_) {}
 
-        if (vol <= 0) {
+        if (step >= steps) {
           clearInterval(fadeTimer);
-          handledVideoKey = "";
-          activeHook = null;
-          try { player.setVolume(100); } catch (_) {}
-          player.nextVideo();
-          isFading = false;
+          try {
+            currPlayer.pauseVideo();
+            currPlayer.setVolume(100);
+            nextPlayer.setVolume(100);
+          } catch (_) {}
+
+          activeDeck = standbyIdx;
+          currentIndex = nextIdx;
+          standbyCuedFor = null;
+          isMixing = false;
+          syncVisualDecks();
+
+          const newTitle = nextPlayer.getVideoData()?.title || `Track #${currentIndex + 1}`;
+          const newHook = findHook(newTitle);
+          nextPlayer._hook = newHook;
+          nextPlayer._hookApplied = true;
+
+          document.getElementById("nowTitle").textContent = newTitle;
+          setStateText(`Active on Deck ${activeDeck === 0 ? "A" : "B"}`);
         }
-      }, stepTime);
+      }, intervalMs);
     }
 
-    function loadPlaylist() {
-      const id = extractListId(document.getElementById("playlistInput").value);
-      if (!id || !isReady || !player) return;
+    function startMonitor() {
+      if (monitorTimer) clearInterval(monitorTimer);
+      monitorTimer = setInterval(() => {
+        const p = players[activeDeck];
+        if (!p || typeof p.getPlayerState !== "function" || isMixing) return;
+        if (p.getPlayerState() !== YT.PlayerState.PLAYING) return;
+
+        const hook = p._hook || { start: 30, end: 75, matched: false };
+        const now = p.getCurrentTime();
+        const rem = hook.end - now;
+
+        document.getElementById("nowTiming").textContent =
+          `${hook.matched ? "JSON" : "Default"} Hook: ${fmt(now)} / ${fmt(hook.end)}`;
+
+        if (rem <= CUE_LEAD_SEC && rem > (FADE_DURATION_MS / 1000)) {
+          cueStandbyDeck();
+        }
+
+        if (rem <= (FADE_DURATION_MS / 1000)) {
+          startCrossfade();
+        }
+      }, 250);
+    }
+
+    async function loadNewPlaylist() {
+      const id = extractPlaylistId(document.getElementById("playlistInput").value);
+      if (!id) return;
       playlistId = id;
-      handledVideoKey = "";
-      activeHook = null;
-      setLog("Loading playlist: " + playlistId);
-      player.loadPlaylist({
-        list: playlistId,
-        listType: "playlist",
-        index: 0
-      });
+      playlistIds = await resolvePlaylistIds(playlistId);
+      activeDeck = 0;
+      playTrackOnDeck(0, 0, true);
     }
 
-    function jumpToHookNow() {
-      if (!isReady || !player || !activeHook) return;
-      player.seekTo(activeHook.start, true);
-      player.playVideo();
-    }
-
-    function nextTrack() {
-      if (!isReady || !player) return;
-      handledVideoKey = "";
-      activeHook = null;
-      try { player.setVolume(100); } catch (_) {}
-      player.nextVideo();
-    }
-
-    function prevTrack() {
-      if (!isReady || !player) return;
-      handledVideoKey = "";
-      activeHook = null;
-      try { player.setVolume(100); } catch (_) {}
-      player.previousVideo();
+    function prevSong() {
+      const total = playlistIds.length || 1;
+      const prevIdx = (currentIndex - 1 + total) % total;
+      playTrackOnDeck(activeDeck, prevIdx, true);
     }
 
     function togglePlay() {
-      if (!isReady || !player) return;
-      const st = player.getPlayerState();
-      if (st === YT.PlayerState.PLAYING) player.pauseVideo();
-      else player.playVideo();
+      const p = players[activeDeck];
+      if (!p || typeof p.getPlayerState !== "function") return;
+      if (p.getPlayerState() === YT.PlayerState.PLAYING) p.pauseVideo();
+      else p.playVideo();
     }
   </script>
 </body>
